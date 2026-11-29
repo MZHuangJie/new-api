@@ -54,6 +54,19 @@ func GetTopUpInfo(c *gin.Context) {
 		}
 	}
 
+	// Longshine（朗新跨境收银台，背后是 Antom Hosted Checkout）：配置齐全时追加。
+	// 按钮文案不代表实际可用的支付方式——收银台展示哪些方式由 Antom 商户开通情况决定，
+	// 所以默认用中性文案，可通过 options 的 LongshinePayMethodName 覆盖。
+	if service.GetLongshineConfig() != nil {
+		payName := optionStringValue("LongshinePayMethodName")
+		if payName == "" {
+			payName = "跨境支付"
+		}
+		payMethods = append(payMethods, map[string]string{
+			"name": payName, "type": "longshine", "color": "#1677FF",
+		})
+	}
+
 	// Waffo Pancake is displayed above the standard Waffo gateway.
 	enableWaffoPancake := isWaffoPancakeTopUpEnabled()
 	if enableWaffoPancake {
@@ -98,7 +111,7 @@ func GetTopUpInfo(c *gin.Context) {
 	}
 
 	data := gin.H{
-		"enable_online_topup":              isEpayTopUpEnabled(),
+		"enable_online_topup":              isOnlineTopUpEnabled(),
 		"enable_stripe_topup":              isStripeTopUpEnabled(),
 		"enable_creem_topup":               isCreemTopUpEnabled(),
 		"enable_waffo_topup":               enableWaffo,
@@ -281,6 +294,12 @@ func rejectInvalidTopUpQuota(c *gin.Context, userId int, amount int64) bool {
 }
 
 func RequestEpay(c *gin.Context) {
+	// 站点级通道切换：配了通联且选通联时，同一批 PayMethods 改走通联扫码。
+	if service.CurrentPaymentProvider() == service.AllinpayProvider && service.GetallinpayConfig() != nil {
+		RequestAllinpayPay(c)
+		return
+	}
+
 	var req EpayRequest
 	err := c.ShouldBindJSON(&req)
 	if err != nil {

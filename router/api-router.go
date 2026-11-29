@@ -88,6 +88,13 @@ func SetApiRouter(router *gin.Engine) {
 			//userRoute.POST("/tokenlog", middleware.CriticalRateLimit(), controller.TokenLog)
 			userRoute.POST("/epay/notify", anonymousRequestBodyLimit, controller.EpayNotify)
 			userRoute.GET("/epay/notify", controller.EpayNotify)
+			// 通联（Allinpay）：回调由通联服务端 POST，付款页由浏览器表单 POST，
+			// 查单由付款页轮询——三者都必须公开，不能挂鉴权中间件。
+			userRoute.POST("/allinpay/notify", anonymousRequestBodyLimit, controller.AllinpayNotify)
+			userRoute.POST("/allinpay/paypage", controller.AllinpayPayPage)
+			userRoute.GET("/allinpay/status", controller.AllinpayPayStatus)
+			// Longshine（朗新跨境收银台）：回调由网关 POST。
+			userRoute.POST("/longshine/notify", anonymousRequestBodyLimit, controller.LongshineNotify)
 			userRoute.GET("/groups", controller.GetUserGroups)
 
 			selfRoute := userRoute.Group("/")
@@ -123,6 +130,8 @@ func SetApiRouter(router *gin.Engine) {
 				selfRoute.GET("/topup/self", controller.GetUserTopUps)
 				selfRoute.POST("/topup", middleware.CriticalRateLimit(), controller.TopUp)
 				selfRoute.POST("/pay", middleware.CriticalRateLimit(), controller.RequestEpay)
+				selfRoute.POST("/allinpay/pay", middleware.CriticalRateLimit(), controller.RequestAllinpayPay)
+				selfRoute.POST("/longshine/pay", middleware.CriticalRateLimit(), controller.RequestLongshinePay)
 				selfRoute.POST("/amount", controller.RequestAmount)
 				selfRoute.POST("/stripe/pay", middleware.CriticalRateLimit(), controller.RequestStripePay)
 				selfRoute.POST("/stripe/amount", controller.RequestStripeAmount)

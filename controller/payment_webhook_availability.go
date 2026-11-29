@@ -3,6 +3,7 @@ package controller
 import (
 	"strings"
 
+	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/operation_setting"
 )
@@ -95,6 +96,23 @@ func isWaffoPancakeWebhookEnabled() bool {
 func isEpayTopUpEnabled() bool {
 	if !isPaymentComplianceConfirmed() {
 		return false
+	}
+	return isEpayWebhookConfigured() && len(operation_setting.PayMethods) > 0
+}
+
+// isOnlineTopUpEnabled 站点在线充值总开关。
+// 站点级切到通联后，这条链路由通联收款，不再要求 Epay 凭据——
+// 否则会出现「通联配好了、充值页仍显示未启用在线充值」。
+func isOnlineTopUpEnabled() bool {
+	if !isPaymentComplianceConfirmed() {
+		return false
+	}
+	if service.CurrentPaymentProvider() == service.AllinpayProvider && service.GetallinpayConfig() != nil {
+		return true
+	}
+	// Longshine 走独立按钮（GetTopUpInfo 在配置齐全时追加），不依赖 Epay 凭据。
+	if service.GetLongshineConfig() != nil {
+		return true
 	}
 	return isEpayWebhookConfigured() && len(operation_setting.PayMethods) > 0
 }
