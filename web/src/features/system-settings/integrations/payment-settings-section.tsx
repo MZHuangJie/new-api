@@ -44,6 +44,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { getPaymentErrorTranslation } from '@/features/wallet/lib/payment'
@@ -104,6 +105,11 @@ const paymentSchema = z.object({
   }, 'Provide a valid callback URL starting with http:// or https://'),
   EpayId: z.string(),
   EpayKey: z.string(),
+  AllinpayCusid: z.string(),
+  AllinpayAppid: z.string(),
+  AllinpayPrivateKey: z.string(),
+  AllinpayPublicKey: z.string(),
+  AllinpayGateway: z.string(),
   Price: z.coerce.number().min(0),
   MinTopUp: z.coerce.number().min(0),
   CustomCallbackAddress: z
@@ -423,6 +429,11 @@ export function PaymentSettingsSection({
       PayAddress: removeTrailingSlash(values.PayAddress),
       EpayId: values.EpayId.trim(),
       EpayKey: values.EpayKey.trim(),
+      AllinpayCusid: values.AllinpayCusid.trim(),
+      AllinpayAppid: values.AllinpayAppid.trim(),
+      AllinpayPrivateKey: values.AllinpayPrivateKey.trim(),
+      AllinpayPublicKey: values.AllinpayPublicKey.trim(),
+      AllinpayGateway: removeTrailingSlash(values.AllinpayGateway.trim()),
       Price: values.Price,
       MinTopUp: values.MinTopUp,
       CustomCallbackAddress: removeTrailingSlash(values.CustomCallbackAddress),
@@ -465,6 +476,13 @@ export function PaymentSettingsSection({
       PayAddress: removeTrailingSlash(initialRef.current.PayAddress),
       EpayId: initialRef.current.EpayId.trim(),
       EpayKey: initialRef.current.EpayKey.trim(),
+      AllinpayCusid: initialRef.current.AllinpayCusid.trim(),
+      AllinpayAppid: initialRef.current.AllinpayAppid.trim(),
+      AllinpayPrivateKey: initialRef.current.AllinpayPrivateKey.trim(),
+      AllinpayPublicKey: initialRef.current.AllinpayPublicKey.trim(),
+      AllinpayGateway: removeTrailingSlash(
+        initialRef.current.AllinpayGateway.trim()
+      ),
       Price: initialRef.current.Price,
       MinTopUp: initialRef.current.MinTopUp,
       CustomCallbackAddress: removeTrailingSlash(
@@ -520,6 +538,38 @@ export function PaymentSettingsSection({
 
     if (sanitized.EpayKey && sanitized.EpayKey !== initial.EpayKey) {
       updates.push({ key: 'EpayKey', value: sanitized.EpayKey })
+    }
+
+    if (sanitized.AllinpayCusid !== initial.AllinpayCusid) {
+      updates.push({ key: 'AllinpayCusid', value: sanitized.AllinpayCusid })
+    }
+
+    if (sanitized.AllinpayAppid !== initial.AllinpayAppid) {
+      updates.push({ key: 'AllinpayAppid', value: sanitized.AllinpayAppid })
+    }
+
+    if (
+      sanitized.AllinpayPrivateKey &&
+      sanitized.AllinpayPrivateKey !== initial.AllinpayPrivateKey
+    ) {
+      updates.push({
+        key: 'AllinpayPrivateKey',
+        value: sanitized.AllinpayPrivateKey,
+      })
+    }
+
+    if (
+      sanitized.AllinpayPublicKey &&
+      sanitized.AllinpayPublicKey !== initial.AllinpayPublicKey
+    ) {
+      updates.push({
+        key: 'AllinpayPublicKey',
+        value: sanitized.AllinpayPublicKey,
+      })
+    }
+
+    if (sanitized.AllinpayGateway !== initial.AllinpayGateway) {
+      updates.push({ key: 'AllinpayGateway', value: sanitized.AllinpayGateway })
     }
 
     if (sanitized.Price !== initial.Price) {
@@ -884,6 +934,7 @@ export function PaymentSettingsSection({
             <div className='overflow-x-auto pb-1'>
               <TabsList className='grid min-w-[44rem] grid-cols-6'>
                 <TabsTrigger value='general'>{t('General')}</TabsTrigger>
+                <TabsTrigger value='allinpay'>通联</TabsTrigger>
                 <TabsTrigger value='epay'>Epay</TabsTrigger>
                 <TabsTrigger value='stripe'>{t('Stripe')}</TabsTrigger>
                 <TabsTrigger value='creem'>Creem</TabsTrigger>
@@ -1136,6 +1187,116 @@ export function PaymentSettingsSection({
                     )}
                   />
                 </div>
+              </div>
+            </TabsContent>
+
+            <TabsContent value='allinpay' className={paymentTabContentClassName}>
+              <div className='space-y-4'>
+                <div>
+                  <h3 className='text-lg font-medium'>通联收银宝（扫码）</h3>
+                  <p className='text-muted-foreground text-sm'>
+                    站点支付通道选为 allinpay 时，「常规」里的微信/支付宝入口会转由这里出二维码收款。
+                  </p>
+                </div>
+
+                <Alert>
+                  <ShieldAlert className='h-4 w-4' />
+                  <AlertTitle>签名方式</AlertTitle>
+                  <AlertDescription>
+                    请求使用商户私钥做 SHA1withRSA 签名；回调使用通联公钥验签。私钥务必只保存在服务器上。
+                  </AlertDescription>
+                </Alert>
+
+                <div className='grid gap-6 md:grid-cols-2'>
+                  <FormField
+                    control={form.control}
+                    name='AllinpayCusid'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>商户号（cusid）</FormLabel>
+                        <FormControl>
+                          <Input placeholder='例如 56458104816W6X0' {...field} />
+                        </FormControl>
+                        <FormDescription>通联分配的收银宝商户号</FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+
+                  <FormField
+                    control={form.control}
+                    name='AllinpayAppid'
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>应用 ID（appid）</FormLabel>
+                        <FormControl>
+                          <Input placeholder='例如 00418921' {...field} />
+                        </FormControl>
+                        <FormDescription>通联分配的应用编号</FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </div>
+
+                <FormField
+                  control={form.control}
+                  name='AllinpayGateway'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>网关地址</FormLabel>
+                      <FormControl>
+                        <Input placeholder='https://vsp.allinpay.com' {...field} />
+                      </FormControl>
+                      <FormDescription>
+                        留空使用默认 https://vsp.allinpay.com；测试环境为 https://syb-test.allinpay.com
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name='AllinpayPrivateKey'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>商户私钥（PKCS#8 PEM）</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          placeholder='-----BEGIN PRIVATE KEY-----'
+                          className='min-h-32 font-mono text-xs'
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        完整粘贴包含首尾行的 PEM。留空表示不修改已保存的私钥。
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name='AllinpayPublicKey'
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>通联公钥（X.509 PEM）</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          placeholder='-----BEGIN PUBLIC KEY-----'
+                          className='min-h-32 font-mono text-xs'
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        用于校验异步通知签名。留空表示不修改已保存的公钥。
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
               </div>
             </TabsContent>
 

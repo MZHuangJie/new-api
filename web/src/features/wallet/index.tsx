@@ -90,6 +90,13 @@ export function Wallet(props: WalletProps) {
       ? 1
       : currency?.usdExchangeRate || 1
   }, [currency?.quotaDisplayType, currency?.usdExchangeRate])
+
+  // 充值金额的计价币种为人民币时，金额本身就是人民币，确认框不能再乘汇率
+  const topupAmountCurrency = (
+    status as { topup_amount_currency?: string } | undefined
+  )?.topup_amount_currency
+  const topupDisplayExchangeRate =
+    topupAmountCurrency === 'CNY' ? 1 : effectiveUsdExchangeRate
   const {
     amount: paymentAmount,
     calculating,
@@ -110,9 +117,10 @@ export function Wallet(props: WalletProps) {
     useWaffoPancakePayment()
 
   // Fetch and refresh user data
-  const fetchUser = useCallback(async () => {
+  // silent=true 时不显示 loading，用于从外部收银台切回标签页的后台静默刷新
+  const fetchUser = useCallback(async (silent = false) => {
     try {
-      setUserLoading(true)
+      if (!silent) setUserLoading(true)
       const response = await getSelf()
       if (response.success && response.data) {
         setUser(response.data as UserWalletData)
@@ -121,12 +129,28 @@ export function Wallet(props: WalletProps) {
       // eslint-disable-next-line no-console
       console.error('Failed to fetch user data:', error)
     } finally {
-      setUserLoading(false)
+      if (!silent) setUserLoading(false)
     }
   }, [])
 
   useEffect(() => {
     fetchUser()
+  }, [fetchUser])
+
+  // 第三方收银台（Longshine/Antom、通联、Stripe）会跳到别的页面支付，
+  // 全局 QueryClient 设了 refetchOnWindowFocus=false，切回来余额仍是旧数据。
+  // 这里在窗口重新获得焦点/页面变为可见时静默重拉一次。
+  useEffect(() => {
+    const refresh = () => {
+      if (document.hidden) return
+      void fetchUser(true)
+    }
+    window.addEventListener('focus', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('focus', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [fetchUser])
 
   useEffect(() => {
@@ -316,7 +340,7 @@ export function Wallet(props: WalletProps) {
                   topupLink={topupInfo?.topup_link}
                   loading={topupLoading}
                   priceRatio={(status?.price as number) || 1}
-                  usdExchangeRate={effectiveUsdExchangeRate}
+                  usdExchangeRate={topupDisplayExchangeRate}
                   onOpenBilling={() => setBillingDialogOpen(true)}
                   creemProducts={topupInfo?.creem_products}
                   enableCreemTopup={topupInfo?.enable_creem_topup}
@@ -362,7 +386,7 @@ export function Wallet(props: WalletProps) {
         calculating={calculating}
         processing={processing || waffoProcessing || pancakeProcessing}
         discountRate={getDiscountRate()}
-        usdExchangeRate={effectiveUsdExchangeRate}
+        usdExchangeRate={topupDisplayExchangeRate}
       />
 
       <TransferDialog

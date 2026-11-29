@@ -27,6 +27,8 @@ import {
   calculateStripeAmount,
   calculateWaffoAmount,
   calculateWaffoPancakeAmount,
+  requestAllinpayPayment,
+  requestLongshinePayment,
   requestPayment,
   requestStripePayment,
   isApiSuccess,
@@ -114,6 +116,8 @@ export function usePayment() {
         setProcessing(true)
 
         const isStripe = isStripePayment(paymentType)
+        const isAllinpay = paymentType.startsWith('allinpay')
+        const isLongshine = paymentType === 'longshine'
         const amount = Math.floor(topupAmount)
 
         const response = isStripe
@@ -121,10 +125,20 @@ export function usePayment() {
               amount,
               payment_method: 'stripe',
             })
-          : await requestPayment({
-              amount,
-              payment_method: paymentType,
-            })
+          : isAllinpay
+            ? await requestAllinpayPayment({
+                amount,
+                payment_method: paymentType,
+              })
+            : isLongshine
+              ? await requestLongshinePayment({
+                  amount,
+                  payment_method: 'longshine',
+                })
+              : await requestPayment({
+                  amount,
+                  payment_method: paymentType,
+                })
 
         if (!isApiSuccess(response)) {
           handleServerError(response, i18next.t('Payment request failed'))
@@ -136,6 +150,18 @@ export function usePayment() {
           window.open(response.data.pay_link as string, '_blank')
           toast.success(i18next.t('Redirecting to payment page...'))
           return true
+        }
+
+        // Handle Longshine payment: open hosted checkout page
+        if (isLongshine) {
+          const payLink = (response.data as { pay_link?: string } | undefined)
+            ?.pay_link
+          if (payLink) {
+            window.open(payLink as string, '_blank')
+            toast.success(i18next.t('Redirecting to payment page...'))
+            return true
+          }
+          return false
         }
 
         // Handle non-Stripe payment

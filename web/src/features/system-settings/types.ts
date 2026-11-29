@@ -309,6 +309,11 @@ export type BillingSettings = {
   PayAddress: string
   EpayId: string
   EpayKey: string
+  AllinpayCusid?: string
+  AllinpayAppid?: string
+  AllinpayPrivateKey?: string
+  AllinpayPublicKey?: string
+  AllinpayGateway?: string
   Price: number
   MinTopUp: number
   CustomCallbackAddress: string

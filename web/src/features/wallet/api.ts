@@ -122,6 +122,36 @@ export async function requestPayment(
 }
 
 /**
+ * Request Allinpay (通联收银宝) payment
+ */
+export async function requestAllinpayPayment(
+  request: PaymentRequest
+): Promise<PaymentResponse> {
+  const res = await api.post('/api/user/allinpay/pay', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return {
+    ...res.data,
+    url: res.data.url || (res as unknown as { url?: string }).url,
+  }
+}
+
+/**
+ * Request Longshine (朗新跨境收银台 / Antom Hosted Checkout) payment
+ */
+export async function requestLongshinePayment(
+  request: PaymentRequest
+): Promise<PaymentResponse> {
+  const res = await api.post('/api/user/longshine/pay', request, {
+    skipBusinessError: true,
+  } as Record<string, unknown>)
+  return {
+    ...res.data,
+    url: res.data.url || (res as unknown as { url?: string }).url,
+  }
+}
+
+/**
  * Request Stripe payment
  */
 export async function requestStripePayment(
