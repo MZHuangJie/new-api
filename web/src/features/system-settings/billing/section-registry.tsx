@@ -142,6 +142,11 @@ const BILLING_SECTIONS = [
           AllinpayPrivateKey: settings.AllinpayPrivateKey ?? '',
           AllinpayPublicKey: settings.AllinpayPublicKey ?? '',
           AllinpayGateway: settings.AllinpayGateway ?? '',
+          EpaySignType: settings['payment_setting.epay_sign_type'],
+          EpayMerchantPrivateKey:
+            settings['payment_setting.epay_merchant_private_key'],
+          EpayPlatformPublicKey:
+            settings['payment_setting.epay_platform_public_key'],
           Price: settings.Price,
           MinTopUp: settings.MinTopUp,
           CustomCallbackAddress: settings.CustomCallbackAddress,
