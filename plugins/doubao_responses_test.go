@@ -121,6 +121,13 @@ func TestDoubaoImageSubmission(t *testing.T) {
 		merged := map[string]any{}
 		maps.Copy(merged, noImages)
 		maps.Copy(merged, overrides)
+		if _, ok := merged["input_images_billable"]; !ok {
+			n, _ := merged["input_images"].(float64)
+			merged["input_images_billable"] = n - 1
+			if merged["input_images_billable"].(float64) < 0 {
+				merged["input_images_billable"] = float64(0)
+			}
+		}
 		return merged
 	}
 	for _, tc := range []struct {
@@ -248,10 +255,11 @@ func TestDoubaoImageSubmission(t *testing.T) {
 	t.Run("image models serve Responses and OpenAI Images host protocols", func(t *testing.T) {
 		layered := []string{"images_up_to_1_5k", "images_above_1_5k", "input_images", "layer_decomposition"}
 		layeredThree := []string{"images_up_to_1_5k", "images_above_1_5k", "images_above_463w", "input_images", "layer_decomposition"}
+		layeredPro := []string{"images_up_to_1_5k", "images_above_1_5k", "input_images", "input_images_billable", "layer_decomposition"}
 		oneTier := []string{"images_above_1_5k", "input_images"}
 		for name, usageKeys := range map[string][]string{
 			"doubao-seedream-5-5-261028":       layeredThree,
-			"doubao-seedream-5-0-pro-260628":   layered,
+			"doubao-seedream-5-0-pro-260628":   layeredPro,
 			"doubao-seedream-5-0-flash-260915": layered,
 			"doubao-seedream-5-0-lite-260128":  oneTier,
 			"doubao-seedream-5-0-260128":       oneTier,
@@ -565,7 +573,7 @@ func TestDoubaoImageCapabilitiesAreArksToCheck(t *testing.T) {
 	registry, plugin := newDoubaoPlugin(t)
 	const pro, flash = "doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-flash-260915"
 	facts := func(lower, higher float64) map[string]any {
-		return map[string]any{"images_up_to_1_5k": lower, "images_above_1_5k": higher, "input_images": float64(0), "layer_decomposition": false}
+		return map[string]any{"images_up_to_1_5k": lower, "images_above_1_5k": higher, "input_images": float64(0), "input_images_billable": float64(0), "layer_decomposition": false}
 	}
 	for _, tc := range []struct {
 		name      string
@@ -686,7 +694,7 @@ func TestDoubaoImageResults(t *testing.T) {
 		}
 		value, err := plugin.Engine.Call(t.Context(), "extractUsageOnComplete", proQuery, map[string]any{"status": "SUCCESS"}, tieredBody)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(4), "images_above_1_5k": float64(1), "input_images": float64(1)}, alibabaObject(t, value), "task expressions keep the tiered facts")
+		assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(4), "images_above_1_5k": float64(1), "input_images": float64(1), "input_images_billable": float64(0)}, alibabaObject(t, value), "task expressions keep the tiered facts")
 		for _, tc := range []struct {
 			name string
 			body map[string]any
@@ -709,13 +717,13 @@ func TestDoubaoImageResults(t *testing.T) {
 		request := map[string]any{"model": pro, "image": "https://cdn.example/photo.png", "layer_decomposition": true, "size": "auto"}
 		immediate := parseResponse(t, pro, request, layerBody)
 		assert.Equal(t, "SUCCESS", immediate.Status)
-		assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(1), "images_above_1_5k": float64(2), "input_images": float64(1)}, immediate.UsageFacts)
+		assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(1), "images_above_1_5k": float64(2), "input_images": float64(1), "input_images_billable": float64(0)}, immediate.UsageFacts)
 	})
 
 	t.Run("reference images settle from usage.input_images", func(t *testing.T) {
 		request := map[string]any{"model": pro, "prompt": "a cat", "image": []any{"https://cdn.example/a.png", "https://cdn.example/b.png", "https://cdn.example/c.png"}, "size": "1K"}
 		immediate := parseResponse(t, pro, request, referenceBody)
-		assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(1), "images_above_1_5k": float64(0), "input_images": float64(2)}, immediate.UsageFacts)
+		assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(1), "images_above_1_5k": float64(0), "input_images": float64(2), "input_images_billable": float64(1)}, immediate.UsageFacts)
 	})
 
 	t.Run("invalid completion counts retain the reservation", func(t *testing.T) {
@@ -740,11 +748,11 @@ func TestDoubaoImageResults(t *testing.T) {
 		payload := map[string]any{"data": []any{map[string]any{"url": first, "size": "2048x2048"}, map[string]any{"url": second}}, "usage": map[string]any{"generated_images": 2, "input_images": 1}}
 		value, err := plugin.Engine.Call(t.Context(), "extractUsageOnComplete", proQuery, map[string]any{"status": "SUCCESS"}, payload)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"input_images": float64(1)}, alibabaObject(t, value))
+		assert.Equal(t, map[string]any{"input_images": float64(1), "input_images_billable": float64(0)}, alibabaObject(t, value))
 		// A single-tier model needs no size to know the tier.
 		value, err = plugin.Engine.Call(t.Context(), "extractUsageOnComplete", queryContext, map[string]any{"status": "SUCCESS"}, payload)
 		require.NoError(t, err)
-		assert.Equal(t, map[string]any{"images_above_1_5k": float64(2), "input_images": float64(1)}, alibabaObject(t, value))
+		assert.Equal(t, map[string]any{"images_above_1_5k": float64(2), "input_images": float64(1), "input_images_billable": float64(0)}, alibabaObject(t, value))
 	})
 
 	t.Run("missing usage settles from image payload sizes", func(t *testing.T) {
@@ -852,7 +860,7 @@ func TestDoubaoImageResponsesDecode(t *testing.T) {
 	assert.Equal(t, doubaoBaseURL+"/api/v3/images/generations", url)
 	assert.Equal(t, []any{"https://cdn.example/ref.png"}, body["image"])
 	assert.NotContains(t, body, "background")
-	assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(0), "images_above_1_5k": float64(3), "input_images": float64(1), "layer_decomposition": false}, facts)
+	assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(0), "images_above_1_5k": float64(3), "input_images": float64(1), "input_images_billable": float64(0), "layer_decomposition": false}, facts)
 
 	t.Run("function-only tools and background never reach a model without tool support", func(t *testing.T) {
 		resolved, err := decode(t, map[string]any{"model": "doubao-seedream-4-0-250828", "input": "a cat", "background": true, "tools": []any{map[string]any{"type": "function", "name": "lookup"}}})
@@ -887,7 +895,11 @@ func TestDoubaoOpenAIImageProtocol(t *testing.T) {
 	const pro, lite, v40 = "doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-lite-260128", "doubao-seedream-4-0-250828"
 	reference := "https://cdn.example/reference.png"
 	facts := func(lower, higher, inputs float64, layered bool) map[string]any {
-		return map[string]any{"images_up_to_1_5k": lower, "images_above_1_5k": higher, "input_images": inputs, "layer_decomposition": layered}
+		billable := inputs - 1
+		if billable < 0 {
+			billable = 0
+		}
+		return map[string]any{"images_up_to_1_5k": lower, "images_above_1_5k": higher, "input_images": inputs, "input_images_billable": billable, "layer_decomposition": layered}
 	}
 	for _, tc := range []struct {
 		name      string
@@ -1053,7 +1065,7 @@ func TestDoubaoImageEndpointMappingKeepsDeclaredModel(t *testing.T) {
 			assert.Equal(t, endpoint, body["model"])
 			facts, err := adaptor.ExtractUsageFactsValidated(c, info)
 			require.NoError(t, err)
-			assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(0), "images_above_1_5k": float64(1), "input_images": float64(0), "layer_decomposition": false}, alibabaObject(t, facts))
+			assert.Equal(t, map[string]any{"images_up_to_1_5k": float64(0), "images_above_1_5k": float64(1), "input_images": float64(0), "input_images_billable": float64(0), "layer_decomposition": false}, alibabaObject(t, facts))
 		})
 	}
 }

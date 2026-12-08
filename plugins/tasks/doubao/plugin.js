@@ -58,6 +58,7 @@ const IMAGE_MODELS = {
     background: true,
     tools: false,
     fastPromptMode: true,
+    firstInputFree: true,
   },
   "doubao-seedream-5-0-flash-260915": {
     presets: ["1K", "1.5K", "2K"],
@@ -208,6 +209,13 @@ const IMAGE_USAGE_SCHEMA = {
     unitLabel: IMAGE_UNIT_LABEL,
     description: { en: "Image generation unit price (above 4.63 MP)", zh: "图片生成单价（463万像素以上）" },
   },
+  // Billable reference images after the free first one (Seedream 5.0 pro).
+  input_images_billable: {
+    type: "number",
+    unit: "count",
+    unitLabel: IMAGE_UNIT_LABEL,
+    description: { en: "Billable input images after the first free one", zh: "计费输入图片（首张免费）" },
+  },
   // Layer decomposition outputs (base image plus layers) are priced per layer at their own rate.
   layer_decomposition: {
     type: "boolean",
@@ -234,6 +242,7 @@ function seedreamUsageSchema(profile) {
   }
   if (profile.threeTiers) schema.images_above_463w = IMAGE_USAGE_SCHEMA.images_above_463w;
   schema.input_images = IMAGE_USAGE_SCHEMA.input_images;
+  if (profile.firstInputFree) schema.input_images_billable = IMAGE_USAGE_SCHEMA.input_images_billable;
   if (profile.layers) schema.layer_decomposition = IMAGE_USAGE_SCHEMA.layer_decomposition;
   return schema;
 }
@@ -247,15 +256,20 @@ function seedreamUsageFacts(lower, higher, inputImages, layered, above463) {
 }
 
 // Seedream 5.5 splits output images into three pixel tiers; other models keep two.
+function withBillableInputs(profile, facts, inputImages) {
+  facts.input_images_billable = Math.max(0, inputImages - 1);
+  return facts;
+}
+
 function estimateImageFacts(profile, pixels, imageCount, inputImages, layered) {
   if (!profile.threeTiers) {
     const higher = pixels === null || pixels > IMAGE_TIER_MAX_PIXELS;
-    return seedreamUsageFacts(higher ? 0 : imageCount, higher ? imageCount : 0, inputImages, layered);
+    return withBillableInputs(profile, seedreamUsageFacts(higher ? 0 : imageCount, higher ? imageCount : 0, inputImages, layered), inputImages);
   }
-  if (pixels === null) return seedreamUsageFacts(0, 0, inputImages, layered, imageCount);
-  if (pixels <= IMAGE_TIER_MAX_PIXELS) return seedreamUsageFacts(imageCount, 0, inputImages, layered, 0);
-  if (pixels <= IMAGE_TIER_HIGH_PIXELS) return seedreamUsageFacts(0, imageCount, inputImages, layered, 0);
-  return seedreamUsageFacts(0, 0, inputImages, layered, imageCount);
+  if (pixels === null) return withBillableInputs(profile, seedreamUsageFacts(0, 0, inputImages, layered, imageCount), inputImages);
+  if (pixels <= IMAGE_TIER_MAX_PIXELS) return withBillableInputs(profile, seedreamUsageFacts(imageCount, 0, inputImages, layered, 0), inputImages);
+  if (pixels <= IMAGE_TIER_HIGH_PIXELS) return withBillableInputs(profile, seedreamUsageFacts(0, imageCount, inputImages, layered, 0), inputImages);
+  return withBillableInputs(profile, seedreamUsageFacts(0, 0, inputImages, layered, imageCount), inputImages);
 }
 
 function seedreamUsageExamples(profile) {
@@ -270,7 +284,12 @@ function seedreamUsageExamples(profile) {
   if (three) examples.push({ label: ">4.63MP · 1 张", facts: f(0, 0, 0, false, 1) });
   // Examples are complete vectors over the profile schema alone.
   const keys = Object.keys(seedreamUsageSchema(profile));
-  return examples.map((example) => ({ label: example.label, facts: Object.fromEntries(keys.map((key) => [key, example.facts[key]])) }));
+  return examples.map((example) => ({
+    label: example.label,
+    facts: Object.fromEntries(
+      keys.map((key) => [key, key === "input_images_billable" ? Math.max(0, (example.facts.input_images || 0) - 1) : example.facts[key]])
+    ),
+  }));
 }
 
 // Usage facts for one Seedance capability profile: the pricing table then
@@ -739,7 +758,10 @@ function imageUsage(body, profile) {
   } else {
     facts.images_above_1_5k = payloads.length;
   }
-  if (Number.isInteger(usage.input_images) && usage.input_images >= 0 && usage.input_images <= MAX_REFERENCE_IMAGES) facts.input_images = usage.input_images;
+  if (Number.isInteger(usage.input_images) && usage.input_images >= 0 && usage.input_images <= MAX_REFERENCE_IMAGES) {
+    facts.input_images = usage.input_images;
+    facts.input_images_billable = Math.max(0, usage.input_images - 1);
+  }
   return facts;
 }
 
