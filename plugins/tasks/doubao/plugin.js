@@ -45,6 +45,7 @@ const IMAGE_MODELS = {
     fastPromptMode: false,
     rgba: true,
     layerImages: 100,
+    threeTiers: true,
   },
   "doubao-seedream-5-0-pro-260628": {
     presets: ["1K", "1.5K", "2K"],
@@ -142,6 +143,8 @@ const IMAGE_ACTIONS = ["text_to_image", "image_to_image"];
 // Official Seedream pricing boundary: every output image at or below 2.61
 // megapixels (1.5K and below) is priced separately from images above it.
 const IMAGE_TIER_MAX_PIXELS = 2610000;
+// Seedream 5.5 bills a third pixel tier above 4.63 MP (2.61–4.63 MP is the middle tier).
+const IMAGE_TIER_HIGH_PIXELS = 4630000;
 // Documented output ceiling: 15 images per group request, or one base image plus 16 layers.
 const MAX_IMAGE_OUTPUTS = 17;
 // Documented default of layer_decomposition_options.max_images.
@@ -198,6 +201,13 @@ const IMAGE_USAGE_SCHEMA = {
     unitLabel: IMAGE_UNIT_LABEL,
     description: { en: "Input image unit price", zh: "输入图片单价" },
   },
+  // Successful output images above IMAGE_TIER_HIGH_PIXELS (Seedream 5.5 only).
+  images_above_463w: {
+    type: "number",
+    unit: "count",
+    unitLabel: IMAGE_UNIT_LABEL,
+    description: { en: "Image generation unit price (above 4.63 MP)", zh: "图片生成单价（463万像素以上）" },
+  },
   // Layer decomposition outputs (base image plus layers) are priced per layer at their own rate.
   layer_decomposition: {
     type: "boolean",
@@ -222,6 +232,7 @@ function seedreamUsageSchema(profile) {
   } else {
     schema.images_above_1_5k = { ...IMAGE_USAGE_SCHEMA.images_above_1_5k, description: { en: "Image generation unit price", zh: "图片生成单价" } };
   }
+  if (profile.threeTiers) schema.images_above_463w = IMAGE_USAGE_SCHEMA.images_above_463w;
   schema.input_images = IMAGE_USAGE_SCHEMA.input_images;
   if (profile.layers) schema.layer_decomposition = IMAGE_USAGE_SCHEMA.layer_decomposition;
   return schema;
@@ -229,16 +240,34 @@ function seedreamUsageSchema(profile) {
 
 // Image facts always carry all four released keys, so expressions saved
 // before the per-model profiles keep their charge.
-function seedreamUsageFacts(lower, higher, inputImages, layered) {
-  return { images_up_to_1_5k: lower, images_above_1_5k: higher, input_images: inputImages, layer_decomposition: layered };
+function seedreamUsageFacts(lower, higher, inputImages, layered, above463) {
+  const facts = { images_up_to_1_5k: lower, images_above_1_5k: higher, input_images: inputImages, layer_decomposition: layered };
+  if (above463 !== undefined) facts.images_above_463w = above463;
+  return facts;
+}
+
+// Seedream 5.5 splits output images into three pixel tiers; other models keep two.
+function estimateImageFacts(profile, pixels, imageCount, inputImages, layered) {
+  if (!profile.threeTiers) {
+    const higher = pixels === null || pixels > IMAGE_TIER_MAX_PIXELS;
+    return seedreamUsageFacts(higher ? 0 : imageCount, higher ? imageCount : 0, inputImages, layered);
+  }
+  if (pixels === null) return seedreamUsageFacts(0, 0, inputImages, layered, imageCount);
+  if (pixels <= IMAGE_TIER_MAX_PIXELS) return seedreamUsageFacts(imageCount, 0, inputImages, layered, 0);
+  if (pixels <= IMAGE_TIER_HIGH_PIXELS) return seedreamUsageFacts(0, imageCount, inputImages, layered, 0);
+  return seedreamUsageFacts(0, 0, inputImages, layered, imageCount);
 }
 
 function seedreamUsageExamples(profile) {
-  const examples = [{ label: "2K · 1 张", facts: seedreamUsageFacts(0, 1, 0, false) }];
-  if (hasLowerImageTier(profile)) examples.push({ label: "1K · 1 张 · 2 张参考图", facts: seedreamUsageFacts(1, 0, 2, false) });
-  else examples.push({ label: "2K · 1 张 · 2 张参考图", facts: seedreamUsageFacts(0, 1, 2, false) });
-  if (profile.sequential) examples.push({ label: "2K · 4 张组图", facts: seedreamUsageFacts(0, 4, 0, false) });
-  if (profile.layers) examples.push({ label: "图层拆分 · 2K 底图 + 4 层 1.5K", facts: seedreamUsageFacts(4, 1, 1, true) });
+  const three = profile.threeTiers === true;
+  const f = (lower, higher, inputImages, layered, above463) =>
+    seedreamUsageFacts(lower, higher, inputImages, layered, three ? above463 || 0 : undefined);
+  const examples = [{ label: "2K · 1 张", facts: f(0, 1, 0, false) }];
+  if (hasLowerImageTier(profile)) examples.push({ label: "1K · 1 张 · 2 张参考图", facts: f(1, 0, 2, false) });
+  else examples.push({ label: "2K · 1 张 · 2 张参考图", facts: f(0, 1, 2, false) });
+  if (profile.sequential) examples.push({ label: "2K · 4 张组图", facts: f(0, 4, 0, false) });
+  if (profile.layers) examples.push({ label: "图层拆分 · 2K 底图 + 4 层 1.5K", facts: f(4, 1, 1, true) });
+  if (three) examples.push({ label: ">4.63MP · 1 张", facts: f(0, 0, 0, false, 1) });
   // Examples are complete vectors over the profile schema alone.
   const keys = Object.keys(seedreamUsageSchema(profile));
   return examples.map((example) => ({ label: example.label, facts: Object.fromEntries(keys.map((key) => [key, example.facts[key]])) }));
@@ -635,11 +664,10 @@ function convertImage(ctx) {
   let imageCount = 1;
   if (layered) imageCount = layerImages;
   else if (sequential === "auto") imageCount = Math.max(1, Math.min(maxImages, 15 - images.length)); // reference + generated images ≤ 15
-  const higherTier = size.pixels === null || size.pixels > IMAGE_TIER_MAX_PIXELS;
   return {
     body: body,
     action: images.length ? "image_to_image" : "text_to_image",
-    facts: seedreamUsageFacts(higherTier ? 0 : imageCount, higherTier ? imageCount : 0, images.length, layered),
+    facts: estimateImageFacts(profile, size.pixels, imageCount, images.length, layered),
   };
 }
 
@@ -685,6 +713,7 @@ function imageUsage(body, profile) {
   if (hasLowerImageTier(profile)) {
     let lower = 0,
       higher = 0,
+      above463 = 0,
       sized = true;
     for (const item of payloads) {
       const dims = imageSizePixels(item.size);
@@ -694,10 +723,18 @@ function imageUsage(body, profile) {
       }
       if (dims.pixels > IMAGE_TIER_MAX_PIXELS) higher += 1;
       else lower += 1;
+      if (profile.threeTiers && dims.pixels > IMAGE_TIER_HIGH_PIXELS) above463 += 1;
     }
     if (sized) {
-      facts.images_up_to_1_5k = lower;
-      facts.images_above_1_5k = higher;
+      if (profile.threeTiers) {
+        // Middle tier = above 2.61 MP but at or below 4.63 MP.
+        facts.images_up_to_1_5k = lower;
+        facts.images_above_1_5k = higher - above463;
+        facts.images_above_463w = above463;
+      } else {
+        facts.images_up_to_1_5k = lower;
+        facts.images_above_1_5k = higher;
+      }
     }
   } else {
     facts.images_above_1_5k = payloads.length;
@@ -948,7 +985,7 @@ export function extractUsage(ctx) {
     // Legacy per-call pricing multiplies the price by every ratio returned
     // here, so the reservation ratio is the total requested output count
     // alone; task expressions read the tiered facts and the reference count.
-    if (ctx.usagePurpose === "billing_ratios") return { image_count: facts.images_up_to_1_5k + facts.images_above_1_5k };
+    if (ctx.usagePurpose === "billing_ratios") return { image_count: facts.images_up_to_1_5k + facts.images_above_1_5k + (facts.images_above_463w || 0) };
     return facts;
   }
   const req = ctx.requestBody || {};
