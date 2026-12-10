@@ -3,6 +3,29 @@
 const WAN_MODELS = {
   "wan3.0-video": { kind: "all", resolutions: ["480P", "720P", "1080P"], defaultResolution: "1080P", maxDuration: 30 },
   "wan3.0-video-prime": { kind: "all", resolutions: ["480P", "720P", "1080P"], defaultResolution: "1080P", maxDuration: 30 },
+  // HappyWan: all-in-one reference model. Media array allows 50 images, 10
+  // videos and 10 audios; duration is 2-45s or -1 (smart).
+  happywan: {
+    kind: "all",
+    resolutions: ["480P", "720P", "1080P"],
+    defaultResolution: "1080P",
+    maxDuration: 45,
+    mediaLimits: { first_frame: 1, last_frame: 1, reference_image: 50, reference_video: 10, reference_audio: 10 },
+  },
+  "happywan-prime": {
+    kind: "all",
+    resolutions: ["480P", "720P", "1080P"],
+    defaultResolution: "1080P",
+    maxDuration: 45,
+    mediaLimits: { first_frame: 1, last_frame: 1, reference_image: 50, reference_video: 10, reference_audio: 10 },
+  },
+  "happywan-prime-us": {
+    kind: "all",
+    resolutions: ["480P", "720P", "1080P"],
+    defaultResolution: "1080P",
+    maxDuration: 45,
+    mediaLimits: { first_frame: 1, last_frame: 1, reference_image: 50, reference_video: 10, reference_audio: 10 },
+  },
   "wan2.7-t2v": { kind: "t2v", resolutions: ["720P", "1080P"], defaultResolution: "1080P", maxDuration: 15 },
   "wan2.7-i2v": { kind: "media", resolutions: ["720P", "1080P"], defaultResolution: "1080P", maxDuration: 15 },
   "wan2.6-t2v": { kind: "size", resolutions: ["720P", "1080P"], defaultResolution: "1080P", maxDuration: 15 },
@@ -229,6 +252,9 @@ export const meta = {
   models: [
     "wan3.0-video",
     "wan3.0-video-prime",
+    "happywan",
+    "happywan-prime",
+    "happywan-prime-us",
     "wan2.7-t2v",
     "wan2.7-t2v-2026-04-25",
     "wan2.7-t2v-2026-06-12",
@@ -865,7 +891,7 @@ function convert(ctx) {
   Object.assign(input, objectValue(metadata.input, "metadata.input"));
   const nativeParameters = objectValue(metadata.parameters, "metadata.parameters");
   const parameters = profile.kind === "speech" ? {} : { prompt_extend: true };
-  for (const key of ["resolution", "ratio", "prompt_extend", "watermark", "audio", "seed", "shot_type"]) {
+  for (const key of ["resolution", "ratio", "prompt_extend", "watermark", "audio", "seed", "shot_type", "reference_task_type", "output_format", "return_last_frame"]) {
     if (req[key] !== undefined) parameters[key] = req[key];
   }
   Object.assign(parameters, nativeParameters);
@@ -932,10 +958,9 @@ function convert(ctx) {
       if (trimmed(input.audio_url)) input.media.push({ type: profile.kind === "media" ? "driving_audio" : "reference_audio", url: input.audio_url });
     }
     const counts = {};
-    const limits =
-      profile.kind === "media"
-        ? { first_frame: 1, last_frame: 1, driving_audio: 1, first_clip: 1 }
-        : { first_frame: 1, last_frame: 1, reference_image: 10, reference_video: 5, reference_audio: 5, file: 1, link: 1 };
+    const limits = profile.mediaLimits || (profile.kind === "media"
+      ? { first_frame: 1, last_frame: 1, driving_audio: 1, first_clip: 1 }
+      : { first_frame: 1, last_frame: 1, reference_image: 10, reference_video: 5, reference_audio: 5, file: 1, link: 1 });
     for (const media of input.media) {
       if (!media || !Object.prototype.hasOwnProperty.call(limits, media.type) || !trimmed(media.url)) throw new Error("invalid input.media type or url");
       counts[media.type] = (counts[media.type] || 0) + 1;
@@ -1199,7 +1224,8 @@ export function extractUsage(ctx) {
   });
   let seconds = body.parameters.duration;
   if (kind === "speech") seconds = 20;
-  else if (kind === "all" && (hasVideo || seconds === -1)) seconds = 30;
+  else if (kind === "all" && !modelProfile(body.model).mediaLimits && (hasVideo || seconds === -1)) seconds = 30;
+  if (kind === "all" && seconds === -1) seconds = 30;
   if (ctx.usagePurpose === "billing_ratios") {
     const ratios = { seconds: seconds };
     const resolution = resolutionRatio(body);
@@ -1228,7 +1254,7 @@ export function extractUsageOnComplete(task, taskResult, body) {
   const usage = (body && body.usage) || {};
   const facts = {};
   const model = modelKey(task && (task.upstreamModel || task.model));
-  if (model === "wan3.0-video" || model === "wan3.0-video-prime" || (!model && usage.input_video_duration != null)) {
+  if (model === "wan3.0-video" || model === "wan3.0-video-prime" || model === "happywan" || model === "happywan-prime" || model === "happywan-prime-us" || (!model && usage.input_video_duration != null)) {
     const inputSeconds = usage.input_video_duration;
     const outputSeconds = usage.output_video_duration ?? usage.duration;
     // Partial Wan3 statistics cannot establish the total billable duration.
